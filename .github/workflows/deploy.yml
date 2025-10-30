@@ -28,23 +28,21 @@ jobs:
             set -e
             echo "🚀 Deployment started..."
 
-
             # --- Load NVM for Node 24 ---
             export NVM_DIR="$HOME/.nvm"
             [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
             nvm use 24
 
-            # --- FRONTEND ---
-            echo "🌐 Deploying Frontend..."
+          
+            # --- Frontend ---
+            echo "🛠 Deploying Frontend..."
             cd /opt/projects/bpos/frontend
 
             git pull origin main
-            yarn install
+            yarn
             yarn build
 
-            # echo "📤 Syncing build to /var/www/bpos..."
-            # rsync -av --delete dist/ /var/www/bpos/
-            echo "✅ Frontend deployed successfully!"
+            systemctl reload nginx
 
             echo "✅ Frontend deployed successfully!"
           EOF
