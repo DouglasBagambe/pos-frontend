@@ -1,4 +1,4 @@
-name: Build and Deploy to VM
+name: Build and Deploy Frontend to VM
 
 on:
   push:
