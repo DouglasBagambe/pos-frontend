@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import CommonFooter from "../../../components/footer/commonFooter";
 import RefreshIcon from "../../../components/tooltip-content/refresh";
@@ -14,6 +14,19 @@ const SecuritySettings = () => {
     oldPassword: false,
     newPassword: false,
   });
+
+  const [totpEnabled, setTotpEnabled] = useState(false);
+  const [qrCode, setQrCode] = useState("");
+  const [secret, setSecret] = useState("");
+  const [backupCodes, setBackupCodes] = useState([]);
+  const [totpCode, setTotpCode] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [showBackupCodes, setShowBackupCodes] = useState(false);
+  const [showDisableForm, setShowDisableForm] = useState(false);
+  const [disablePassword, setDisablePassword] = useState("");
+  const [disableTotpCode, setDisableTotpCode] = useState("");
 
   interface PasswordVisibility {
     password: boolean;
@@ -32,6 +45,206 @@ const SecuritySettings = () => {
   };
 
   const [value, setValue] = useState<any | undefined>(undefined);
+
+  useEffect(() => {
+    fetchUserTotpStatus();
+  }, []);
+
+  const fetchUserTotpStatus = async () => {
+    try {
+      const storedUser =
+        localStorage.getItem("user") || sessionStorage.getItem("user");
+      const user = storedUser ? JSON.parse(storedUser) : {};
+
+      if (user.totpEnabled) {
+        setTotpEnabled(true);
+      }
+    } catch {
+      // ignore malformed user data
+    }
+  };
+
+  const handleGenerateTotp = async () => {
+    setError("");
+    setLoading(true);
+
+    try {
+      const storedToken =
+        localStorage.getItem("token") || sessionStorage.getItem("token");
+
+      if (!storedToken) {
+        throw new Error("No authentication token found. Please logout and login again.");
+      }
+
+      const response = await fetch("http://localhost:8086/api/auth/totp/generate", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${storedToken}`,
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to generate TOTP");
+      }
+
+      const qrCode = data.qrCode || data.data?.qrCode;
+      const secret = data.secret || data.data?.secret;
+
+      setQrCode(qrCode);
+      setSecret(secret);
+      setError("");
+    } catch (err: any) {
+      setError(err.message || "Failed to generate TOTP");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEnableTotp = async () => {
+    setError("");
+    setLoading(true);
+
+    try {
+      const code = (verificationCode || "").trim();
+
+      if (!code || code.length !== 6) {
+        setError("Please enter the 6-digit code from your authenticator app.");
+        setLoading(false);
+        return;
+      }
+
+      const token =
+        localStorage.getItem("token") || sessionStorage.getItem("token");
+
+      if (!token) {
+        throw new Error("No authentication token found. Please logout and login again.");
+      }
+
+      const response = await fetch("http://localhost:8086/api/auth/totp/enable", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ verificationCode: code }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to enable TOTP");
+      }
+
+      setBackupCodes(data.backupCodes || []);
+      setShowBackupCodes(true);
+      setTotpEnabled(true);
+      setTotpCode("");
+      setVerificationCode("");
+
+      // Persist TOTP status on the stored user (both local & session storage)
+      const storedUserRaw =
+        localStorage.getItem("user") || sessionStorage.getItem("user");
+      if (storedUserRaw) {
+        try {
+          const parsed = JSON.parse(storedUserRaw);
+          const updated = {
+            ...parsed,
+            totpEnabled: true,
+            totpVerified: true,
+          };
+          localStorage.setItem("user", JSON.stringify(updated));
+          sessionStorage.setItem("user", JSON.stringify(updated));
+        } catch {
+          // ignore JSON parse errors – not fatal for enabling TOTP
+        }
+      }
+    } catch (err: any) {
+      setError(err.message || "Failed to enable TOTP");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDisableTotp = async (password: string, totpCode: string) => {
+    setError("");
+    setLoading(true);
+
+    try {
+      const token =
+        localStorage.getItem("token") || sessionStorage.getItem("token");
+
+      const storedUserRaw =
+        localStorage.getItem("user") || sessionStorage.getItem("user");
+      const storedUser = storedUserRaw ? JSON.parse(storedUserRaw) : null;
+      const userId = storedUser?.id;
+
+      const response = await fetch("http://localhost:8086/api/auth/totp/disable", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ userId, password, totpCode }),
+      });
+
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.message || "Failed to disable TOTP");
+      }
+
+      setTotpEnabled(false);
+      setQrCode("");
+      setSecret("");
+      setBackupCodes([]);
+
+      const storedUserRawAfter =
+        localStorage.getItem("user") || sessionStorage.getItem("user");
+      if (storedUserRawAfter) {
+        try {
+          const parsed = JSON.parse(storedUserRawAfter);
+          const updated = {
+            ...parsed,
+            totpEnabled: false,
+            totpVerified: false,
+          };
+          localStorage.setItem("user", JSON.stringify(updated));
+          sessionStorage.setItem("user", JSON.stringify(updated));
+        } catch {
+          // ignore JSON parse errors – not fatal for disabling TOTP
+        }
+      }
+      
+      // Reset form
+      setShowDisableForm(false);
+      setDisablePassword("");
+      setDisableTotpCode("");
+    } catch (err: any) {
+      setError(err.message || "Failed to disable TOTP");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDisableFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!disablePassword || !disableTotpCode) {
+      setError("Please enter both password and TOTP code");
+      return;
+    }
+    handleDisableTotp(disablePassword, disableTotpCode);
+  };
+
+  const handleToggle2FA = () => {
+    if (totpEnabled) {
+      // For disabling, we need to show a modal or prompt for password and TOTP code
+      // For now, we'll just open the manage modal
+      return;
+    } else {
+      handleGenerateTotp();
+    }
+  };
 
   return (
     <div>
@@ -87,24 +300,32 @@ const SecuritySettings = () => {
                           </span>
                           <div>
                             <h5 className="fs-16 fw-medium mb-1">
-                              Two Factor Authentication
+                              Two Factor Authentication (TOTP)
                             </h5>
                             <p className="fs-16">
-                              Receive codes via SMS or email every time you
-                              login
+                              {totpEnabled 
+                                ? "TOTP is enabled for your account" 
+                                : "Use an authenticator app to secure your account"}
                             </p>
                           </div>
                         </div>
-                        <div className="status-toggle modal-status d-flex justify-content-between align-items-center ms-2">
-                          <input
-                            type="checkbox"
-                            id="user3"
-                            className="check"
-                            defaultChecked
-                          />
-                          <label htmlFor="user3" className="checktoggle">
-                            {" "}
-                          </label>
+                        <div className="d-flex align-items-center">
+                          {totpEnabled && (
+                            <span className="badge bg-success me-3">Enabled</span>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            data-bs-toggle="modal"
+                            data-bs-target="#totp-setup-modal"
+                            onClick={() => {
+                              if (!totpEnabled) {
+                                handleGenerateTotp();
+                              }
+                            }}
+                          >
+                            {totpEnabled ? "Manage" : "Enable"}
+                          </button>
                         </div>
                       </div>
                       <div className="d-flex align-items-center justify-content-between flex-wrap row-gap-3 border-bottom mb-3 pb-3">
@@ -903,6 +1124,235 @@ const SecuritySettings = () => {
         </div>
       </div>
       {/* /Delete Account */}
+
+      {/* TOTP Setup Modal */}
+      <div className="modal fade" id="totp-setup-modal">
+        <div className="modal-dialog modal-dialog-centered">
+          <div className="modal-content">
+            <div className="modal-header">
+              <div className="page-title">
+                <h4>{totpEnabled ? "Manage Two-Factor Authentication" : "Enable Two-Factor Authentication"}</h4>
+              </div>
+              <button
+                type="button"
+                className="close"
+                data-bs-dismiss="modal"
+                aria-label="Close"
+                onClick={() => {
+                  setQrCode("");
+                  setSecret("");
+                  setTotpCode("");
+                  setVerificationCode("");
+                  setError("");
+                  setShowBackupCodes(false);
+                  setShowDisableForm(false);
+                  setDisablePassword("");
+                  setDisableTotpCode("");
+                }}
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            </div>
+            <div className="modal-body">
+              {error && (
+                <div className="alert alert-danger" role="alert">
+                  {error}
+                </div>
+              )}
+              {totpEnabled ? (
+                showDisableForm ? (
+                  <form onSubmit={handleDisableFormSubmit}>
+                    <div className="row">
+                      <div className="col-lg-12">
+                        <div className="text-center mb-4">
+                          <i className="ti ti-shield-x text-warning" style={{ fontSize: "48px" }} />
+                          <h5 className="mt-3">Disable Two-Factor Authentication</h5>
+                          <p className="text-muted">Enter your password and current TOTP code to disable 2FA</p>
+                        </div>
+                        
+                        <div className="mb-3">
+                          <label className="form-label">Current Password</label>
+                          <input
+                            type="password"
+                            className="form-control"
+                            value={disablePassword}
+                            onChange={(e) => setDisablePassword(e.target.value)}
+                            required
+                          />
+                        </div>
+                        
+                        <div className="mb-3">
+                          <label className="form-label">TOTP Code (from your authenticator app)</label>
+                          <input
+                            type="text"
+                            className="form-control"
+                            value={disableTotpCode}
+                            onChange={(e) => setDisableTotpCode(e.target.value)}
+                            placeholder="000000"
+                            maxLength={6}
+                            required
+                          />
+                        </div>
+                        
+                        <div className="d-flex gap-2">
+                          <button
+                            type="button"
+                            className="btn btn-secondary flex-fill"
+                            onClick={() => setShowDisableForm(false)}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            className="btn btn-danger flex-fill"
+                            disabled={loading}
+                          >
+                            {loading ? "Disabling..." : "Disable 2FA"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="row">
+                    <div className="col-lg-12">
+                      <div className="text-center mb-3">
+                        <i className="ti ti-shield-check text-success" style={{ fontSize: "48px" }} />
+                        <h5 className="mt-3">Two-Factor Authentication is Enabled</h5>
+                        <p className="text-muted">Your account is protected with TOTP</p>
+                      </div>
+                      <button
+                        className="btn btn-danger w-100"
+                        onClick={() => setShowDisableForm(true)}
+                        disabled={loading}
+                      >
+                        Disable Two-Factor Authentication
+                      </button>
+                    </div>
+                  </div>
+                )
+              ) : showBackupCodes ? (
+                <div className="row">
+                  <div className="col-lg-12">
+                    <div className="alert alert-success">
+                      <i className="ti ti-circle-check me-2" />
+                      Two-Factor Authentication has been enabled successfully!
+                    </div>
+                    <h5 className="mb-3">Backup Codes</h5>
+                    <p className="text-muted mb-3">
+                      Save these backup codes in a safe place. You can use them to access your account if you lose your authenticator device.
+                    </p>
+                    <div className="bg-light p-3 rounded">
+                      {backupCodes.map((code, index) => (
+                        <div key={index} className="mb-2 font-monospace">
+                          {code}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : qrCode && secret ? (
+                <div className="row">
+                  <div className="col-lg-12">
+                    <div className="text-center mb-3">
+                      <h5>Scan QR Code</h5>
+                      <p className="text-muted">
+                        Scan this QR code with your authenticator app (Google Authenticator, Authy, etc.)
+                      </p>
+                      <img src={qrCode} alt="QR Code" className="img-fluid mb-3" style={{ maxWidth: "200px" }} />
+                      <p className="text-muted small">
+                        Or enter this code manually: <br />
+                        <code className="bg-light p-2 rounded">{secret}</code>
+                      </p>
+                    </div>
+                    <div className="input-blocks">
+                      <label className="fw-medium">
+                        Enter Verification Code <span className="text-danger">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        value={verificationCode}
+                        onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, ''))}
+                        placeholder="Enter 6-digit code"
+                        maxLength={6}
+                        autoComplete="off"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        id="verification-code-input"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="row">
+                  <div className="col-lg-12">
+                    <div className="text-center">
+                      <i className="ti ti-shield text-primary" style={{ fontSize: "48px" }} />
+                      <h5 className="mt-3">Secure Your Account</h5>
+                      <p className="text-muted">
+                        Enable Two-Factor Authentication to add an extra layer of security to your account.
+                      </p>
+                      <div className="d-flex gap-2 justify-content-center mt-3">
+                        <button
+                          className="btn btn-primary"
+                          onClick={handleGenerateTotp}
+                          disabled={loading}
+                        >
+                          {loading ? "Generating..." : "Generate QR Code"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="modal-footer">
+              {!totpEnabled && !showBackupCodes && (
+                <>
+                  <Link
+                    to="#"
+                    className="btn btn-secondary me-2"
+                    data-bs-dismiss="modal"
+                    onClick={() => {
+                      setQrCode("");
+                      setSecret("");
+                      setTotpCode("");
+                      setVerificationCode("");
+                      setError("");
+                    }}
+                  >
+                    Cancel
+                  </Link>
+                  {qrCode && (
+                    <button
+                      className="btn btn-primary"
+                      onClick={handleEnableTotp}
+                      disabled={loading}
+                    >
+                      {loading ? "Verifying..." : "Enable"}
+                    </button>
+                  )}
+                </>
+              )}
+              {showBackupCodes && (
+                <button
+                  className="btn btn-primary"
+                  data-bs-dismiss="modal"
+                  onClick={() => {
+                    setShowBackupCodes(false);
+                    setQrCode("");
+                    setSecret("");
+                  }}
+                >
+                  Done
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+      {/* /TOTP Setup Modal */}
     </div>
   );
 };

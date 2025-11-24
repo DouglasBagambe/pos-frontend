@@ -1,5 +1,6 @@
 
 import { Link } from "react-router-dom";
+import { useState, useEffect } from "react";
 import "bootstrap-daterangepicker/daterangepicker.css";
 import Chart from "react-apexcharts";
 import ReactApexChart from "react-apexcharts";
@@ -61,6 +62,20 @@ ChartJS.register(
 );
 const NewDashboard = () => {
   const route: any = all_routes;
+  const [user, setUser] = useState<any>(null);
+
+  useEffect(() => {
+    // Get user data from localStorage
+    const userData = localStorage.getItem("user");
+    if (userData) {
+      try {
+        const parsedUser = JSON.parse(userData);
+        setUser(parsedUser);
+      } catch (error) {
+        console.error("Error parsing user data:", error);
+      }
+    }
+  }, []);
 
   const salesDayChart: any = {
     chart: {
@@ -478,7 +493,7 @@ const NewDashboard = () => {
       <div className="content">
         <div className="d-flex align-items-center justify-content-between flex-wrap gap-3 mb-2">
           <div className="mb-3">
-            <h1 className="mb-1">Welcome, Admin</h1>
+            <h1 className="mb-1">Welcome, {user?.fullName || user?.firstname + ' ' + user?.lastname || 'User'}</h1>
             <p className="fw-medium">
               You have <span className="text-primary fw-bold">200+</span>{" "}
               Orders, Today

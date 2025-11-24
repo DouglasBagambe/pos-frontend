@@ -28,6 +28,20 @@ const Header = () => {
   const [toggle, SetToggle] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [flagImage, _setFlagImage] = useState(usFlag);
+  const [user, setUser] = useState<any>(null);
+
+  useEffect(() => {
+    // Get user data from localStorage
+    const userData = localStorage.getItem("user");
+    if (userData) {
+      try {
+        const parsedUser = JSON.parse(userData);
+        setUser(parsedUser);
+      } catch (error) {
+        console.error("Error parsing user data:", error);
+      }
+    }
+  }, []);
   // const { t, i18n } = useTranslation();
   const changeLanguage = (_lng: any) => {
     // Debugging statement
@@ -682,8 +696,8 @@ const Header = () => {
                     <img src={avator1} alt="Img" />
                   </span>
                   <div>
-                    <h6 className="fw-medium">John Smilga</h6>
-                    <p>Admin</p>
+                    <h6 className="fw-medium">{user?.fullName || (user?.firstname + ' ' + user?.lastname) || 'User'}</h6>
+                    <p>{user?.roles?.length > 0 ? user.roles[0] : 'User'}</p>
                   </div>
                 </div>
                 <Link className="dropdown-item" to={route.profile}>

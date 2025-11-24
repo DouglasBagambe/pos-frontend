@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { all_routes } from "../../../../routes/all_routes";
 import { appleLogo, facebookLogo, googleLogo, logo, logoWhite } from "../../../../utils/imagepath";
 
@@ -9,11 +9,81 @@ const Register = () => {
     confirmPassword: false,
   });
 
+  const [formData, setFormData] = useState({
+    firstname: "",
+    lastname: "",
+    email: "",
+    password: "",
+    confirmPassword: "",
+  });
+
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const navigate = useNavigate();
+
   const togglePasswordVisibility = (field: any) => {
     setPasswordVisibility((prevState: any) => ({
       ...prevState,
       [field]: !prevState[field],
     }));
+  };
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({
+      ...prev,
+      [name]: value
+    }));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+
+    // Validation
+    if (formData.password !== formData.confirmPassword) {
+      setError("Passwords do not match");
+      setLoading(false);
+      return;
+    }
+
+    if (formData.password.length < 6) {
+      setError("Password must be at least 6 characters long");
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const response = await fetch("http://localhost:8086/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          firstname: formData.firstname,
+          lastname: formData.lastname,
+          email: formData.email,
+          password: formData.password,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Registration failed");
+      }
+
+      // Registration successful - redirect to login
+      navigate(route.signin, { 
+        state: { 
+          message: "Registration successful! Please login with your credentials.",
+          email: formData.email 
+        } 
+      });
+    } catch (err: any) {
+      setError(err.message || "Registration failed. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const route = all_routes;
@@ -24,7 +94,7 @@ const Register = () => {
         <div className="account-content">
           <div className="login-wrapper register-wrap bg-img">
             <div className="login-content authent-content">
-              <form>
+              <form onSubmit={handleSubmit}>
                 <div className="login-userset">
                   <div className="login-logo logo-normal">
                     <img src={logo} alt="img" />
@@ -36,15 +106,44 @@ const Register = () => {
                     <h3>Register</h3>
                     <h4>Create New Dreamspos Account</h4>
                   </div>
+
+                  {error && (
+                    <div className="alert alert-danger" role="alert">
+                      {error}
+                    </div>
+                  )}
+
                   <div className="mb-3">
                     <label className="form-label">
-                      Name <span className="text-danger"> *</span>
+                      First Name <span className="text-danger"> *</span>
                     </label>
                     <div className="input-group">
                       <input
                         type="text"
-                        defaultValue=""
+                        name="firstname"
+                        value={formData.firstname}
+                        onChange={handleInputChange}
                         className="form-control border-end-0"
+                        required
+                      />
+                      <span className="input-group-text border-start-0">
+                        <i className="ti ti-user" />
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="mb-3">
+                    <label className="form-label">
+                      Last Name <span className="text-danger"> *</span>
+                    </label>
+                    <div className="input-group">
+                      <input
+                        type="text"
+                        name="lastname"
+                        value={formData.lastname}
+                        onChange={handleInputChange}
+                        className="form-control border-end-0"
+                        required
                       />
                       <span className="input-group-text border-start-0">
                         <i className="ti ti-user" />
@@ -57,9 +156,12 @@ const Register = () => {
                     </label>
                     <div className="input-group">
                       <input
-                        type="text"
-                        defaultValue=""
+                        type="email"
+                        name="email"
+                        value={formData.email}
+                        onChange={handleInputChange}
                         className="form-control border-end-0"
+                        required
                       />
                       <span className="input-group-text border-start-0">
                         <i className="ti ti-mail" />
@@ -73,7 +175,12 @@ const Register = () => {
                     <div className="pass-group">
                       <input
                         type={passwordVisibility.password ? "text" : "password"}
+                        name="password"
+                        value={formData.password}
+                        onChange={handleInputChange}
                         className="pass-input form-control"
+                        required
+                        minLength={6}
                       />
                       <span
                         className={`ti toggle-password text-gray-9 ${
@@ -88,38 +195,25 @@ const Register = () => {
                       Confirm Password <span className="text-danger"> *</span>
                     </label>
                     <div className="pass-group">
-                      {/* <input
-                        type={
-                          passwordVisibility.confirmPassword
-                            ? "text"
-                            : "password"
-                        }
-                        className="pass-input form-control"
-                      />
-                      <span
-                        className={`ti toggle-password text-gray-9 ${
-                          passwordVisibility.confirmPassword
-                            ? "ti-eye"
-                            : "ti-eye-slash"
-                        }`}
-                        onClick={() =>
-                          togglePasswordVisibility("confirmPassword")
-                        }
-                      ></span> */}
                       <input
                         type={
                           passwordVisibility.confirmPassword
                             ? "text"
                             : "password"
                         }
-                        className="pass-inputs form-control"
+                        name="confirmPassword"
+                        value={formData.confirmPassword}
+                        onChange={handleInputChange}
+                        className="pass-input form-control"
+                        required
+                        minLength={6}
                       />
                       <span
-                        className={`ti toggle-passwords text-gray-9 ${
+                        className={`ti toggle-password text-gray-9 ${
                           passwordVisibility.confirmPassword ? "ti-eye" : "ti-eye-off"
                         }`}
                         onClick={() => togglePasswordVisibility("confirmPassword")}
-                      />
+                      ></span>
                     </div>
                   </div>
                   <div className="form-login authentication-check">
@@ -140,9 +234,13 @@ const Register = () => {
                     </div>
                   </div>
                   <div className="form-login">
-                    <Link to={route.signin} className="btn btn-login">
-                      Sign Up
-                    </Link>
+                    <button
+                      type="submit"
+                      className="btn btn-login"
+                      disabled={loading}
+                    >
+                      {loading ? "Creating Account..." : "Sign Up"}
+                    </button>
                   </div>
                   <div className="signinform">
                     <h4>
